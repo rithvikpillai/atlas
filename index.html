@@ -1,0 +1,1883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Atlas</title>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/maplibre-contour@0.1.1/dist/index.min.js"></script>
+  <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+  <script src="https://unpkg.com/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-geocoder@1.9.4/dist/maplibre-gl-geocoder.js"></script>
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <link href="https://api.mapbox.com/mapbox-gl-js/v3.12.0/mapbox-gl.css" rel="stylesheet" />
+  <link href="https://unpkg.com/@maplibre/maplibre-gl-geocoder@1.9.4/dist/maplibre-gl-geocoder.css" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      --navigation-width: 25vw;
+      --navigation-offset: 0px;
+      --vehicle-width: 25vw;
+      --vehicle-offset: 0px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    body.navigation-open {
+      --navigation-offset: var(--navigation-width);
+    }
+
+    body.vehicle-open {
+      --vehicle-offset: var(--vehicle-width);
+    }
+    
+    #map {
+      width: 100vw;
+      height: 100vh;
+      position: fixed;
+      top: 0;
+      left: 0;
+    }
+    
+    .status-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      padding: max(8px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 8px max(20px, env(safe-area-inset-left));
+      background: transparent;
+      color: #111827;
+      font-family: Jost, "Avenir Next", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      font-size: 16px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.015em;
+      text-shadow: 0 1px 3px rgba(255, 255, 255, 0.9);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .status-bar #battery {
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: #000;
+      font-size: 11px;
+      line-height: 1;
+      letter-spacing: 0;
+      text-shadow: 0 0 2px #fff, 0 0 2px #fff;
+      transform: translateX(calc(-1 * var(--navigation-offset)));
+      transition: transform 0.25s ease;
+    }
+
+    .battery-icon {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 39px;
+      height: 17.6px;
+      border: 1.5px solid #111827;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.9);
+      isolation: isolate;
+    }
+
+    .battery-icon::after {
+      content: '';
+      position: absolute;
+      left: 100%;
+      width: 3px;
+      height: 8px;
+      background: #111827;
+      border-radius: 0 2px 2px 0;
+    }
+
+    .battery-fill {
+      position: absolute;
+      inset: 2px auto 2px 2px;
+      width: calc((100% - 4px) * var(--battery-level, 0));
+      border-radius: 2px;
+      background: var(--battery-color, transparent);
+      z-index: -1;
+    }
+
+    .weather {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      justify-self: start;
+      transform: translateX(var(--vehicle-offset));
+      transition: transform 0.25s ease;
+    }
+
+    .map-compass {
+      position: fixed;
+      top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+      right: calc(max(14px, env(safe-area-inset-right)) + var(--navigation-offset));
+      width: 52px;
+      height: 52px;
+      z-index: 10;
+      pointer-events: none;
+      overflow: visible;
+      filter: drop-shadow(0 2px 4px rgba(17, 24, 39, 0.2));
+      transition: right 0.25s ease;
+    }
+
+    .compass-permission {
+      position: fixed;
+      top: calc(max(8px, env(safe-area-inset-top)) + 94px);
+      right: calc(max(10px, env(safe-area-inset-right)) + var(--navigation-offset));
+      z-index: 10;
+      padding: 4px 7px;
+      border: 1px solid rgba(17, 24, 39, 0.2);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.94);
+      color: #111827;
+      font: 700 11px Jost, "Segoe UI", sans-serif;
+      cursor: pointer;
+      transition: right 0.25s ease;
+    }
+
+    .compass-permission:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 3px;
+    }
+
+    .navigation-panel {
+      position: fixed;
+      inset: 0 0 0 auto;
+      width: var(--navigation-width);
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px 8px;
+      background: rgba(255, 255, 255, 0.65);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border-left: 1px solid rgba(17, 24, 39, 0.12);
+      transform: translateX(100%);
+      transition: transform 0.25s ease;
+      z-index: 9;
+      overflow-y: auto;
+    }
+
+    .navigation-panel.is-open {
+      transform: translateX(0);
+    }
+
+    .place-card {
+      width: calc(100% - clamp(6px, 3vw, 40px));
+      margin: 12px auto 0;
+      overflow: hidden;
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.75);
+      color: #111827;
+      font-family: Jost, "Segoe UI", sans-serif;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .place-card[hidden] {
+      display: none;
+    }
+
+    .place-card-image {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      background: rgba(17, 24, 39, 0.08);
+    }
+
+    .place-card-image[hidden] {
+      display: none;
+    }
+
+    .place-card-body {
+      padding: 12px 14px 14px;
+    }
+
+    .place-card-title {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .place-card-meta {
+      margin-top: 2px;
+      color: #4b5563;
+      font-size: 14px;
+      line-height: 1.35;
+    }
+
+    .place-card-description {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .place-card-description:empty {
+      display: none;
+    }
+
+    .place-card-credit {
+      margin-top: 10px;
+      color: #6b7280;
+      font-size: 11px;
+    }
+
+    .place-card a {
+      color: #2563eb;
+    }
+
+    .navigate-button {
+      display: block;
+      margin-top: 14px;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 9px;
+      background: #2563eb;
+      color: #fff;
+      font: 700 14px Jost, "Segoe UI", sans-serif;
+      cursor: pointer;
+    }
+
+    .navigate-button:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .navigate-button:focus-visible {
+      outline: 2px solid #1d4ed8;
+      outline-offset: 3px;
+    }
+
+    .navigation-status {
+      margin-top: 8px;
+      color: #4b5563;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .navigation-status:empty {
+      display: none;
+    }
+
+    .navigation-search {
+      width: calc(100% - clamp(6px, 3vw, 40px));
+      margin: 4px auto 0;
+      min-width: 0;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.75);
+      font-family: Jost, "Segoe UI", sans-serif;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--input {
+      height: 40px;
+      padding: 0 32px 0 36px;
+      color: #111827;
+      font: 400 16px Jost, "Segoe UI", sans-serif;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--input::placeholder {
+      color: #6b7280;
+      opacity: 1;
+      font-size: clamp(9px, 2.3vw, 14px);
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--input:focus {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+      border-radius: 20px;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--input::-webkit-search-cancel-button {
+      display: none;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--icon-search {
+      top: 11px;
+      left: 10px;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder .suggestions {
+      width: 100%;
+      border-radius: 12px;
+      font-size: 14px;
+    }
+
+    .navigation-search .maplibregl-ctrl-geocoder--result-title,
+    .navigation-search .maplibregl-ctrl-geocoder--result-address {
+      white-space: normal;
+    }
+
+    .navigation-tab {
+      position: fixed;
+      top: 50%;
+      right: var(--navigation-offset);
+      transform: translateY(-50%);
+      padding: 12px 8px;
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      border-right: 0;
+      border-radius: 10px 0 0 10px;
+      background: rgba(255, 255, 255, 0.65);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      color: #111827;
+      font: 700 14px Jost, "Segoe UI", sans-serif;
+      cursor: pointer;
+      transition: right 0.25s ease;
+      z-index: 11;
+    }
+
+    .navigation-tab span {
+      display: block;
+      writing-mode: vertical-rl;
+      transform: rotate(180deg);
+    }
+
+    .navigation-tab:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: -3px;
+    }
+
+    .vehicle-panel {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--vehicle-width);
+      padding: max(8px, env(safe-area-inset-top)) 8px 8px max(8px, env(safe-area-inset-left));
+      background: rgba(255, 255, 255, 0.65);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border-right: 1px solid rgba(17, 24, 39, 0.12);
+      transform: translateX(-100%);
+      transition: transform 0.25s ease;
+      z-index: 9;
+    }
+
+    .vehicle-panel.is-open {
+      transform: translateX(0);
+    }
+
+    .vehicle-panel {
+      padding-top: calc(max(8px, env(safe-area-inset-top)) + 36px);
+    }
+
+    .vehicle-gears {
+      position: absolute;
+      top: max(8px, env(safe-area-inset-top));
+      left: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-left: max(20px, env(safe-area-inset-left));
+      color: #9ca3af;
+      font: 400 16px Jost, "Avenir Next", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    }
+
+    .vehicle-gear.is-selected {
+      color: #111827;
+      font-weight: 700;
+    }
+
+    .vehicle-speed {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      padding-left: 28px;
+      color: #111827;
+      font-family: Jost, "Avenir Next", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+
+    .vehicle-speed-value {
+      font-size: clamp(36px, 7vw, 88px);
+      font-weight: 400;
+      letter-spacing: -0.03em;
+      margin-left: -0.06em;
+    }
+
+    .vehicle-speed-unit {
+      margin-top: 2px;
+      font-size: clamp(11px, 1.6vw, 16px);
+      font-weight: 400;
+      color: #4b5563;
+    }
+
+    .vehicle-model-window {
+      position: relative;
+      width: calc(100% - 16px);
+      height: clamp(140px, 24vh, 240px);
+      margin: 22px auto 0;
+      overflow: hidden;
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.12);
+      touch-action: none;
+    }
+
+    .vehicle-model-window canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+
+    .vehicle-model-window canvas:active {
+      cursor: grabbing;
+    }
+
+    .vehicle-model-status {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 8px;
+      color: #6b7280;
+      font: 400 12px Jost, "Segoe UI", sans-serif;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .vehicle-model-status[hidden] {
+      display: none;
+    }
+
+    .vehicle-tab {
+      position: fixed;
+      top: 50%;
+      left: var(--vehicle-offset);
+      transform: translateY(-50%);
+      padding: 12px 8px;
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      border-left: 0;
+      border-radius: 0 10px 10px 0;
+      background: rgba(255, 255, 255, 0.65);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      color: #111827;
+      font: 700 14px Jost, "Segoe UI", sans-serif;
+      cursor: pointer;
+      transition: left 0.25s ease;
+      z-index: 11;
+    }
+
+    .vehicle-tab span {
+      display: block;
+      writing-mode: vertical-rl;
+    }
+
+    .vehicle-tab:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: -3px;
+    }
+
+    .controls {
+      position: fixed;
+      right: calc(max(10px, env(safe-area-inset-right)) + var(--navigation-offset));
+      bottom: max(60px, calc(env(safe-area-inset-bottom) + 60px));
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      z-index: 10;
+      transition: right 0.25s ease;
+    }
+    
+    .controls button {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid rgba(17, 24, 39, 0.12);
+      border-radius: 14px;
+      color: #111827;
+      cursor: pointer;
+      box-shadow: 0 2px 10px rgba(17, 24, 39, 0.16);
+      transition: transform 0.2s, background-color 0.2s;
+    }
+    
+    .controls button:active {
+      background: #e5e7eb;
+      transform: scale(0.95);
+    }
+
+    .controls button:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 3px;
+    }
+
+    .controls svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .maplibregl-ctrl-attrib.maplibregl-compact {
+      min-height: 36px;
+      padding-right: 40px;
+      border-radius: 12px;
+    }
+
+    #map .maplibregl-ctrl-bottom-right {
+      right: var(--navigation-offset);
+      transition: right 0.25s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .navigation-panel, .navigation-tab, .status-bar #battery,
+      .vehicle-panel, .vehicle-tab, .weather,
+      .map-compass, .compass-permission, .controls,
+      #map .maplibregl-ctrl-bottom-right {
+        transition: none;
+      }
+    }
+
+    .maplibregl-ctrl-attrib.maplibregl-compact-show {
+      padding-right: 44px;
+    }
+
+    .maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+      width: 40px;
+      height: 40px;
+      background-size: 24px 24px;
+      background-position: center;
+      background-repeat: no-repeat;
+    }
+    
+    .direction-marker {
+      width: 28.5px;
+      height: 31.35px;
+      pointer-events: none;
+    }
+
+    .direction-marker::before,
+    .direction-marker::after {
+      content: '';
+      position: absolute;
+      clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+    }
+
+    .direction-marker::before {
+      inset: 0;
+      background: #000;
+    }
+
+    .direction-marker::after {
+      inset: 4.8px 4.8px 4.135px;
+      background: #ed3038;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  
+  <div class="status-bar">
+    <span class="weather">
+      <span id="weather-icon" role="img" aria-label="Weather unavailable">☁</span>
+      <span id="temperature" aria-label="Outside temperature unavailable" title="Outside temperature is unavailable">—°</span>
+    </span>
+    <time id="clock" aria-label="Time"></time>
+    <span id="battery" role="img" aria-label="Battery level unavailable" title="Battery level is unavailable"><span id="battery-value">—</span><span class="battery-icon"><span class="battery-fill"></span></span></span>
+  </div>
+
+  <svg id="map-compass" class="map-compass" viewBox="0 0 52 52" role="img" aria-label="Map compass; device heading unavailable">
+    <g id="compass-north-south">
+      <g stroke="#000" stroke-width="0.8" stroke-linejoin="round">
+        <path d="M26 26 L16 16 L20 24 Z M26 26 L36 16 L28 20 Z M26 26 L36 36 L32 28 Z M26 26 L16 36 L24 32 Z" fill="#000"></path>
+        <path d="M26 26 L16 16 L24 20 Z M26 26 L36 16 L32 24 Z M26 26 L36 36 L28 32 Z M26 26 L16 36 L20 28 Z" fill="#fff"></path>
+        <path d="M26 26 L26 7 L22 23 Z M26 26 L45 26 L29 22 Z M26 26 L26 45 L30 29 Z M26 26 L7 26 L23 30 Z" fill="#000"></path>
+        <path d="M26 26 L26 7 L30 23 Z M26 26 L45 26 L29 30 Z M26 26 L26 45 L22 29 Z M26 26 L7 26 L23 22 Z" fill="#fff"></path>
+      </g>
+      <text x="26" y="2" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="900" fill="#d71920" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" paint-order="stroke">N</text>
+    </g>
+    <g id="compass-heading" visibility="hidden">
+      <path d="M26 0.8 L22.7 6.5 L26 5 L29.3 6.5 Z" fill="#000" stroke="#fff" stroke-width="0.7" stroke-linejoin="round"></path>
+    </g>
+  </svg>
+  <button id="compass-permission" class="compass-permission" type="button" hidden>Enable compass</button>
+
+  <aside id="navigation-panel" class="navigation-panel" aria-label="Navigation" aria-hidden="true">
+    <div id="navigation-search-container" class="navigation-search"></div>
+    <section id="place-card" class="place-card" aria-label="Place details" hidden>
+      <img id="place-card-image" class="place-card-image" alt="" hidden>
+      <div class="place-card-body">
+        <div id="place-card-title" class="place-card-title"></div>
+        <div id="place-card-address" class="place-card-meta"></div>
+        <div id="place-card-description" class="place-card-description"></div>
+        <div id="place-card-credit" class="place-card-credit"></div>
+        <button id="navigate-button" class="navigate-button" type="button">Navigate</button>
+        <div id="navigation-status" class="navigation-status" role="status" aria-live="polite"></div>
+      </div>
+    </section>
+  </aside>
+  <button id="navigation-tab" class="navigation-tab" type="button" aria-controls="navigation-panel" aria-expanded="false"><span>Navigation</span></button>
+
+  <aside id="vehicle-panel" class="vehicle-panel" aria-label="Vehicle" aria-hidden="true">
+    <div class="vehicle-gears" aria-label="Transmission: Park">
+      <span class="vehicle-gear is-selected">P</span>
+      <span class="vehicle-gear">R</span>
+      <span class="vehicle-gear">D</span>
+    </div>
+    <div class="vehicle-speed" role="img" id="vehicle-speed" aria-label="Speed 0">
+      <span id="vehicle-speed-value" class="vehicle-speed-value">0</span>
+      <span id="vehicle-speed-unit" class="vehicle-speed-unit"></span>
+    </div>
+    <div id="vehicle-model-window" class="vehicle-model-window" aria-label="Rotating Porsche Panamera model; drag to rotate">
+      <canvas id="vehicle-model-canvas" aria-hidden="true"></canvas>
+      <span id="vehicle-model-status" class="vehicle-model-status">Loading Panamera…</span>
+    </div>
+  </aside>
+  <button id="vehicle-tab" class="vehicle-tab" type="button" aria-controls="vehicle-panel" aria-expanded="false"><span>Vehicle</span></button>
+  
+  <nav class="controls" aria-label="Map controls">
+    <button id="recenter" type="button" aria-label="Recenter map" title="Recenter map">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="7"></circle>
+        <circle cx="12" cy="12" r="2"></circle>
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+      </svg>
+    </button>
+  </nav>
+
+  <script>
+    const BASE_STYLE_URL = 'https://api.mapbox.com/styles/v1/mapbox/streets-v11';
+    // Elevation: AWS Terrain Tiles (terrarium-encoded SRTM/USGS/etc.), no API key
+    const DEM_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+    const demSource = new mlcontour.DemSource({
+      url: DEM_URL,
+      encoding: 'terrarium',
+      maxzoom: 13,
+      worker: true,
+      cacheSize: 100,
+      timeoutMs: 10000
+    });
+    demSource.setupMaplibre(maplibregl);
+    
+    let map;
+    const LAST_LOCATION_KEY = 'atlas.lastLocation';
+    const LAST_HEADING_KEY = 'atlas.lastHeading';
+    const WEATHER_CACHE_KEY = 'atlas.weatherCache';
+    const DEFAULT_ZOOM = 15;
+    const FALLBACK_LOCATION = { lat: 40.7128, lng: -74.0060 }; // Used only before any location has ever been saved
+    let headingStorageAvailable = true;
+
+    function loadLastLocation() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(LAST_LOCATION_KEY));
+        if (Number.isFinite(saved?.lat) && Number.isFinite(saved?.lng)) return saved;
+      } catch (e) { /* storage unavailable or corrupt */ }
+      return null;
+    }
+
+    function saveLastLocation(loc) {
+      try {
+        localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(loc));
+      } catch (e) { /* storage unavailable (e.g. private mode) */ }
+    }
+
+    function isValidHeading(value) {
+      return Number.isFinite(value) && value >= 0 && value <= 360;
+    }
+
+    function loadLastHeading() {
+      let saved;
+      try {
+        saved = localStorage.getItem(LAST_HEADING_KEY);
+      } catch (error) {
+        console.warn('Unable to load saved heading:', error);
+        headingStorageAvailable = false;
+        return null;
+      }
+      if (saved === null) return null;
+      try {
+        const heading = JSON.parse(saved);
+        if (isValidHeading(heading)) return heading;
+      } catch (error) {
+        console.warn('Unable to parse saved heading:', error);
+        return null;
+      }
+      console.warn('Ignoring invalid saved heading');
+      return null;
+    }
+
+    function saveLastHeading(heading) {
+      if (!headingStorageAvailable) return;
+      try {
+        localStorage.setItem(LAST_HEADING_KEY, JSON.stringify(heading));
+      } catch (error) {
+        console.warn('Unable to save heading:', error);
+        headingStorageAvailable = false;
+      }
+    }
+
+    let userLocation = loadLastLocation() ?? FALLBACK_LOCATION;
+    let latestLivePosition = null;
+    const lastHeading = loadLastHeading();
+    let userHeading = lastHeading ?? 0;
+    let hasHeading = lastHeading !== null;
+    let arrowMarker;
+    let following = true; // Auto-follow the device; off once the user pans/rotates/zooms
+
+    function updateMapCompass() {
+      const bearing = map.getBearing();
+      const northSouth = document.getElementById('compass-north-south');
+      const heading = document.getElementById('compass-heading');
+      northSouth.setAttribute('transform', `rotate(${-bearing} 26 26)`);
+      heading.setAttribute('transform', `rotate(${userHeading - bearing} 26 26)`);
+      heading.setAttribute('visibility', hasHeading ? 'visible' : 'hidden');
+      const label = hasHeading
+        ? `Map bearing ${Math.round((bearing + 360) % 360)} degrees; device heading ${Math.round(userHeading % 360)} degrees`
+        : `Map bearing ${Math.round((bearing + 360) % 360)} degrees; device heading unavailable`;
+      document.getElementById('map-compass').setAttribute('aria-label', label);
+    }
+    let weatherLocation = null;
+    let lastWeatherRequest = null;
+    let weatherRequestTime = 0;
+    let weatherController = null;
+    let weatherRetryAfter = 0;
+    let weatherCache = {};
+    try {
+      const saved = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY));
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) weatherCache = saved;
+    } catch (error) {
+      console.warn('Unable to load cached weather:', error);
+    }
+
+    function weatherCondition(code) {
+      if (typeof code !== 'string') return null;
+      if (code.includes('thunder')) return ['⛈️', 'Thunderstorm'];
+      if (code.includes('snow') || code.includes('sleet')) return ['🌨️', 'Snow or sleet'];
+      if (code.includes('rain')) return ['🌧️', 'Rain'];
+      if (code === 'fog') return ['🌫️', 'Fog'];
+      if (code === 'cloudy') return ['☁️', 'Cloudy'];
+      if (code.startsWith('partlycloudy') || code.startsWith('fair')) return ['🌤️', 'Partly cloudy'];
+      if (code.startsWith('clearsky')) return code.endsWith('_night') ? ['🌙', 'Clear sky'] : ['☀️', 'Clear sky'];
+      return null;
+    }
+
+    function displayWeather(entry) {
+      const now = Date.now();
+      const series = entry?.series;
+      if (!Array.isArray(series)) throw new Error('Weather forecast is missing');
+      const current = series.reduce((best, item) => {
+        const time = Date.parse(item.time);
+        return Number.isFinite(time) && (!best || Math.abs(time - now) < Math.abs(Date.parse(best.time) - now))
+          ? item : best;
+      }, null);
+      if (!current || Math.abs(Date.parse(current.time) - now) > 2 * 60 * 60 * 1000) {
+        throw new Error('Weather forecast is out of date');
+      }
+      const data = current.data;
+      const celsius = data?.instant?.details?.air_temperature;
+      const condition = weatherCondition(data?.next_1_hours?.summary?.symbol_code ??
+        data?.next_6_hours?.summary?.symbol_code);
+      if (!Number.isFinite(celsius) || !condition) throw new Error('Invalid weather forecast');
+      const fahrenheit = ['US', 'LR', 'MM'].includes(new Intl.Locale(navigator.language).maximize().region);
+      const value = `${Math.round(fahrenheit ? celsius * 9 / 5 + 32 : celsius)}°${fahrenheit ? 'F' : 'C'}`;
+      const [symbol, description] = condition;
+      const icon = document.getElementById('weather-icon');
+      icon.textContent = symbol;
+      icon.setAttribute('aria-label', description);
+      const temperature = document.getElementById('temperature');
+      temperature.textContent = value;
+      temperature.setAttribute('aria-label', `Outside temperature ${value}`);
+      temperature.title = `Outside temperature ${value}; ${description}. Forecast from MET Norway.`;
+    }
+
+    function clearWeather() {
+      const icon = document.getElementById('weather-icon');
+      icon.textContent = '☁';
+      icon.setAttribute('aria-label', 'Weather unavailable');
+      const temperature = document.getElementById('temperature');
+      temperature.textContent = '—°';
+      temperature.setAttribute('aria-label', 'Outside temperature unavailable');
+      temperature.title = 'Outside temperature is unavailable';
+    }
+
+    async function refreshWeather() {
+      if (!weatherLocation || document.hidden) return;
+      if (location.origin === 'null') {
+        clearWeather();
+        console.warn('Weather requires a hosted site origin; file URLs cannot identify the application to MET Norway');
+        return;
+      }
+      const moved = lastWeatherRequest &&
+        new maplibregl.LngLat(weatherLocation.lng, weatherLocation.lat)
+          .distanceTo(new maplibregl.LngLat(lastWeatherRequest.lng, lastWeatherRequest.lat)) >= 5000;
+      if (!moved && weatherController) return;
+      if (weatherController) {
+        weatherController.abort();
+        weatherController = null;
+      }
+      if (moved) clearWeather();
+
+      if (!lastWeatherRequest || moved) lastWeatherRequest = { ...weatherLocation };
+      const lat = lastWeatherRequest.lat.toFixed(2);
+      const lon = lastWeatherRequest.lng.toFixed(2);
+      const key = `${lat},${lon}`;
+      const cached = weatherCache[key];
+      if (cached && Number.isFinite(cached.nextRequest) && Date.now() < cached.nextRequest) {
+        try {
+          displayWeather(cached);
+        } catch (error) {
+          console.warn('Unable to display cached weather:', error);
+          clearWeather();
+        }
+        return;
+      }
+      if (Date.now() < weatherRetryAfter || (!moved && Date.now() - weatherRequestTime < 10 * 60 * 1000)) return;
+      const controller = new AbortController();
+      weatherController = controller;
+      weatherRequestTime = Date.now();
+      const url = new URL('https://api.met.no/weatherapi/locationforecast/2.0/compact');
+      url.search = new URLSearchParams({ lat, lon });
+      const timeout = setTimeout(() => controller.abort(), 12000);
+      try {
+        const response = await fetch(url, { signal: controller.signal });
+        if (response.status === 429) weatherRetryAfter = Date.now() + 60 * 60 * 1000;
+        if (!response.ok) throw new Error(`Weather request failed (${response.status})`);
+        const data = await response.json();
+        if (weatherController !== controller) return;
+        const expires = Date.parse(response.headers.get('Expires'));
+        const entry = {
+          series: data.properties?.timeseries,
+          nextRequest: Math.max(Date.now() + 3 * 60 * 60 * 1000 + Math.random() * 5 * 60 * 1000, Number.isFinite(expires) ? expires : 0)
+        };
+        displayWeather(entry);
+        weatherCache[key] = entry;
+        for (const [cacheKey, item] of Object.entries(weatherCache)) {
+          if (!Number.isFinite(item?.nextRequest) || item.nextRequest < Date.now()) delete weatherCache[cacheKey];
+        }
+        try {
+          localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(weatherCache));
+        } catch (error) {
+          console.warn('Unable to cache weather:', error);
+        }
+      } catch (error) {
+        if (weatherController === controller) {
+          console.warn('Unable to update weather:', error);
+          clearWeather();
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (weatherController === controller) weatherController = null;
+      }
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const clock = document.getElementById('clock');
+      clock.textContent = new Intl.DateTimeFormat(undefined, {
+        hour: 'numeric', minute: '2-digit', hour12: true
+      }).format(now);
+      clock.dateTime = now.toISOString();
+    }
+
+    async function initBattery() {
+      if (typeof navigator.getBattery !== 'function') {
+        console.warn('Battery level is not available in this browser');
+        return;
+      }
+      try {
+        const battery = await navigator.getBattery();
+        const updateBattery = () => {
+          if (!Number.isFinite(battery.level) || battery.level < 0 || battery.level > 1) {
+            console.warn('Invalid battery level:', battery.level);
+            return;
+          }
+          const value = Math.round(battery.level * 100);
+          const display = document.getElementById('battery');
+          document.getElementById('battery-value').textContent = value;
+          display.style.setProperty('--battery-level', battery.level);
+          const color = battery.charging ? '#4ade80' : battery.level < 0.1 ? '#f87171' : battery.level < 0.35 ? '#facc15' : '#111827';
+          display.style.setProperty('--battery-color', color);
+          const description = `Battery level ${value}%${battery.charging ? ', charging' : ''}`;
+          display.setAttribute('aria-label', description);
+          display.title = description;
+        };
+        updateBattery();
+        battery.addEventListener('levelchange', updateBattery);
+        battery.addEventListener('chargingchange', updateBattery);
+      } catch (error) {
+        console.warn('Unable to access battery level:', error);
+      }
+    }
+    
+    // Place search. With a Mapbox access token it uses the Mapbox Search Box API (businesses, addresses, places);
+    // without one, or if Mapbox fails, it falls back to OpenStreetMap data, no API key needed: Photon for
+    // type-ahead place names, Nominatim for street addresses (Photon's public index rarely has house numbers)
+    const MAPBOX_TOKEN = 'pk.eyJ1Ijoicml0aHZpa3BpbGxhaSIsImEiOiJjbXdianQ1ZzQwMzRzMnhuOXVtdjB1Ymh6In0.PyqS71y8goHguIx1NYMhLw'; // public token (pk.…); alternatively run localStorage.setItem('atlas.mapboxToken', 'pk.…')
+    const MAPBOX_SEARCH_URL = 'https://api.mapbox.com/search/searchbox/v1/';
+    const PHOTON_URL = 'https://photon.komoot.io/api/';
+    const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+    const NOMINATIM_DELAY_MS = 1000; // Nominatim's usage policy allows at most one request per second
+    let addressSearchId = 0;
+    const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    function getMapboxToken() {
+      try {
+        return localStorage.getItem('atlas.mapboxToken') || MAPBOX_TOKEN;
+      } catch (e) {
+        return MAPBOX_TOKEN;
+      }
+    }
+
+    // Search Box type-ahead is billed per session: suggest requests followed by one retrieve share a session token
+    let mapboxSessionToken = crypto.randomUUID();
+    let pendingRetrieves = 0; // picked suggestions still being resolved to coordinates
+
+    // Joins name and address, dropping a leading repeat (address results already start with their name)
+    function mapboxPlaceName(name, detail) {
+      return escapeHtml(detail && detail.startsWith(name) ? detail : [name, detail].filter(Boolean).join(', '));
+    }
+
+    function mapboxFeature(feature) {
+      const p = feature.properties;
+      const name = (p.name || '').replace(/,/g, ' ');
+      return {
+        type: 'Feature',
+        geometry: feature.geometry,
+        place_name: mapboxPlaceName(name, p.full_address || p.place_formatted),
+        text: name,
+        place_type: [p.feature_type],
+        center: feature.geometry.coordinates,
+        properties: {
+          categories: p.poi_category,
+          phone: p.metadata?.phone,
+          website: p.metadata?.website,
+          wheelchairAccessible: p.metadata?.wheelchair_accessible
+        },
+        ...(p.bbox && { bbox: p.bbox })
+      };
+    }
+
+    async function mapboxRequest(path, params) {
+      const response = await fetch(`${MAPBOX_SEARCH_URL}${path}?${new URLSearchParams({ access_token: getMapboxToken(), language: 'en', ...params })}`);
+      if (!response.ok) throw new Error(`Mapbox responded ${response.status}`);
+      return response.json();
+    }
+
+    // Typed text: suggestions (no coordinates yet) that the geocoder resolves via mapboxRetrieve when picked
+    async function mapboxSuggest(config) {
+      try {
+        const params = { q: config.query, session_token: mapboxSessionToken, limit: '5' };
+        if (config.proximity) params.proximity = config.proximity.join(',');
+        const data = await mapboxRequest('suggest', params);
+        return {
+          suggestions: data.suggestions.map((s) => {
+            const name = s.name.replace(/,/g, ' ');
+            return { text: name, placeId: s.mapbox_id, place_name: mapboxPlaceName(name, s.full_address || s.place_formatted) };
+          })
+        };
+      } catch (error) {
+        console.warn('Mapbox search failed, using OpenStreetMap search:', error);
+        return forwardGeocode(config, true);
+      }
+    }
+
+    async function mapboxRetrieve(config) {
+      const sessionToken = mapboxSessionToken;
+      mapboxSessionToken = crypto.randomUUID(); // a retrieve ends the billing session
+      pendingRetrieves++;
+      try {
+        const data = await mapboxRequest(`retrieve/${encodeURIComponent(config.query)}`, { session_token: sessionToken });
+        return { features: data.features.map(mapboxFeature) };
+      } catch (error) {
+        console.warn('Mapbox retrieve failed:', error);
+        return { features: [] };
+      }
+    }
+
+    // Complete query (Enter pressed); returns null when Mapbox is unavailable
+    async function mapboxForward(config) {
+      try {
+        const params = { q: config.query, limit: '5' };
+        if (config.proximity) params.proximity = config.proximity.join(',');
+        return (await mapboxRequest('forward', params)).features.map(mapboxFeature);
+      } catch (error) {
+        console.warn('Mapbox search failed, using OpenStreetMap search:', error);
+        return null;
+      }
+    }
+
+    async function nominatimSearch(config) {
+      const searchId = ++addressSearchId;
+      await new Promise((resolve) => setTimeout(resolve, NOMINATIM_DELAY_MS));
+      if (searchId !== addressSearchId) return []; // superseded by newer typing
+      const params = new URLSearchParams({ q: config.query, format: 'jsonv2', addressdetails: '1', limit: '5' });
+      if (config.proximity) {
+        const [lng, lat] = config.proximity;
+        params.set('viewbox', [lng - 0.5, lat + 0.5, lng + 0.5, lat - 0.5].join(','));
+      }
+      try {
+        const response = await fetch(`${NOMINATIM_URL}?${params}`);
+        if (!response.ok) throw new Error(`Nominatim responded ${response.status}`);
+        return (await response.json()).map((item) => {
+          const a = item.address || {};
+          const street = [a.house_number, a.road].filter(Boolean).join(' ');
+          const name = (street || item.name || item.display_name.split(',')[0]).replace(/,/g, ' ');
+          const locality = a.city || a.town || a.village || a.hamlet || a.suburb || a.county;
+          const details = [locality, a.state, a.country].filter((part, i, all) => part && part !== name && all.indexOf(part) === i);
+          const center = [parseFloat(item.lon), parseFloat(item.lat)];
+          const result = {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: center },
+            place_name: escapeHtml([name, ...details].join(', ')),
+            text: name,
+            place_type: ['place'],
+            center
+          };
+          if (!a.house_number) {
+            const [south, north, west, east] = item.boundingbox.map(parseFloat);
+            result.bbox = [west, south, east, north];
+          }
+          return result;
+        });
+      } catch (error) {
+        console.warn('Address search failed:', error);
+        return [];
+      }
+    }
+
+    async function forwardGeocode(config, skipMapbox = false) {
+      if (!skipMapbox && getMapboxToken()) {
+        const features = await mapboxForward(config);
+        if (features) return { features };
+      }
+      // Queries containing a number look like street addresses
+      const addressResults = /\d/.test(config.query) ? nominatimSearch(config) : Promise.resolve([]);
+      const [addresses, places] = await Promise.all([addressResults, photonSearch(config)]);
+      const seen = new Set();
+      const features = [...addresses, ...places].filter((feature) => {
+        const key = feature.place_name.toLowerCase();
+        return !seen.has(key) && seen.add(key);
+      }).slice(0, 6);
+      return { features };
+    }
+
+    async function photonSearch(config) {
+      const params = new URLSearchParams({ q: config.query, limit: '5' });
+      if (config.proximity) {
+        params.set('lon', config.proximity[0]);
+        params.set('lat', config.proximity[1]);
+      }
+      try {
+        const response = await fetch(`${PHOTON_URL}?${params}`);
+        if (!response.ok) throw new Error(`Photon responded ${response.status}`);
+        const data = await response.json();
+        return data.features.map((feature) => {
+          const p = feature.properties;
+          const name = (p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.city || p.country || '').replace(/,/g, ' ');
+          const details = [p.street && p.name ? [p.street, p.housenumber].filter(Boolean).join(' ') : '', p.city || p.district, p.state, p.country]
+            .filter((part, i, all) => part && part !== name && all.indexOf(part) === i);
+          const result = {
+            type: 'Feature',
+            geometry: feature.geometry,
+            place_name: escapeHtml([name, ...details].join(', ')),
+            text: name,
+            place_type: ['place'],
+            center: feature.geometry.coordinates
+          };
+          if (p.extent) result.bbox = [p.extent[0], p.extent[3], p.extent[2], p.extent[1]];
+          return result;
+        });
+      } catch (error) {
+        console.warn('Search failed:', error);
+        return [];
+      }
+    }
+
+    // Place card under the search box: a Wikipedia photo and summary when the result matches a nearby article,
+    // otherwise a Mapbox satellite image (when a token is set) and the details the search result carries
+    const WIKIPEDIA_API = 'https://en.wikipedia.org/w/api.php';
+    const placeCardEl = document.getElementById('place-card');
+    const placeCardImage = document.getElementById('place-card-image');
+    const navigateButton = document.getElementById('navigate-button');
+    const navigationStatus = document.getElementById('navigation-status');
+    let placeCardId = 0;
+    let selectedDestination = null;
+    let routeRequestId = 0;
+    let routeController = null;
+    const ROUTE_POSITION_MAX_AGE_MS = 30000;
+
+    function clearRoute(clearGeometry = true) {
+      routeRequestId++;
+      if (routeController) routeController.abort();
+      routeController = null;
+      const source = map?.getSource('navigation-route');
+      if (clearGeometry && source) source.setData({ type: 'FeatureCollection', features: [] });
+      navigateButton.disabled = false;
+      navigateButton.textContent = 'Navigate';
+      navigationStatus.textContent = '';
+    }
+
+    function getCurrentRouteOrigin() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error('Location is not available in this browser.'));
+          return;
+        }
+        const recentPosition = () => {
+          const age = Date.now() - latestLivePosition?.timestamp;
+          return Number.isFinite(age) && age >= 0 && age <= ROUTE_POSITION_MAX_AGE_MS
+            ? latestLivePosition : null;
+        };
+        const position = recentPosition();
+        if (position) {
+          resolve(position);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, (error) => {
+          if (error.code === 1) latestLivePosition = null;
+          const recent = error.code === 1 ? null : recentPosition();
+          if (recent) resolve(recent);
+          else reject(error);
+        }, {
+          enableHighAccuracy: true,
+          timeout: 20000,
+          maximumAge: ROUTE_POSITION_MAX_AGE_MS
+        });
+      });
+    }
+
+    async function navigateToSelectedPlace() {
+      if (!selectedDestination) return;
+      clearRoute(false);
+      const requestId = routeRequestId;
+      const destination = selectedDestination;
+      navigateButton.disabled = true;
+      navigateButton.textContent = 'Finding route...';
+      navigationStatus.textContent = 'Getting your current location...';
+      try {
+        const position = await getCurrentRouteOrigin();
+        if (requestId !== routeRequestId) return;
+        const origin = [position.coords.longitude, position.coords.latitude];
+        const token = getMapboxToken();
+        if (!token) throw new Error('A Mapbox access token is required for directions.');
+        navigationStatus.textContent = 'Finding a driving route...';
+        routeController = new AbortController();
+        const params = new URLSearchParams({ geometries: 'geojson', overview: 'full', access_token: token });
+        const response = await fetch(`https://api.mapbox.com/directions/v5/mapbox/driving/${origin.join(',')};${destination.join(',')}?${params}`, {
+          signal: routeController.signal
+        });
+        if (!response.ok) throw new Error(`Directions request failed (${response.status}). Check your Mapbox token and connection.`);
+        const result = await response.json();
+        if (requestId !== routeRequestId) return;
+        const geometry = result.routes?.[0]?.geometry;
+        if (result.code !== 'Ok' || geometry?.type !== 'LineString' || !Array.isArray(geometry.coordinates) || geometry.coordinates.length < 2) {
+          throw new Error('No driving route could be found for this destination.');
+        }
+        const source = map.getSource('navigation-route');
+        if (!source) throw new Error('The map is not ready yet. Please try again.');
+        source.setData({ type: 'Feature', properties: {}, geometry });
+        const bounds = geometry.coordinates.reduce((area, coordinate) => area.extend(coordinate), new maplibregl.LngLatBounds());
+        const panelWidth = navigationTab.getAttribute('aria-expanded') === 'true'
+          ? document.getElementById('navigation-panel').getBoundingClientRect().width : 0;
+        const rightPadding = Math.min(panelWidth + 40, map.getContainer().clientWidth * 0.45);
+        following = false;
+        map.fitBounds(bounds, { padding: { top: 50, bottom: 50, left: 50, right: Math.max(50, rightPadding) }, maxZoom: 16, duration: 1000 });
+        navigationStatus.textContent = 'Driving route shown on the map.';
+      } catch (error) {
+        if (requestId !== routeRequestId) return;
+        if (error.code === 1) {
+          navigationStatus.textContent = 'Location permission is needed to calculate a route.';
+        } else if (error.code === 2 || error.code === 3) {
+          navigationStatus.textContent = 'Could not get your current location. Check location services and try again.';
+        } else {
+          console.warn('Unable to calculate route:', error);
+          navigationStatus.textContent = error.message || 'Could not calculate a route. Please try again.';
+        }
+      } finally {
+        if (requestId === routeRequestId) {
+          routeController = null;
+          navigateButton.disabled = false;
+          navigateButton.textContent = 'Navigate';
+        }
+      }
+    }
+
+    navigateButton.addEventListener('click', navigateToSelectedPlace);
+
+    const normalizeName = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+    async function findWikipediaSummary(feature) {
+      const [lng, lat] = feature.center;
+      const area = feature.bbox || ['place', 'locality', 'district', 'region', 'neighborhood'].includes(feature.place_type[0]);
+      const params = new URLSearchParams({
+        action: 'query', format: 'json', origin: '*', generator: 'geosearch',
+        ggscoord: `${lat}|${lng}`, ggsradius: '10000', ggslimit: '20',
+        prop: 'pageimages|extracts', piprop: 'thumbnail', pithumbsize: '800',
+        exintro: '1', explaintext: '1', exsentences: '3'
+      });
+      try {
+        const response = await fetch(`${WIKIPEDIA_API}?${params}`);
+        if (!response.ok) throw new Error(`Wikipedia responded ${response.status}`);
+        const pages = Object.values((await response.json()).query?.pages ?? {});
+        const name = normalizeName(feature.text);
+        const page = pages.find((candidate) => {
+          const title = normalizeName(candidate.title.split(',')[0]);
+          if (title.length < 4 || name.length < 4) return false;
+          return title === name || title.includes(name) || (area && (name.includes(title) || title.split(' ')[0] === name.split(' ')[0]));
+        });
+        if (!page?.extract) return null;
+        return { title: page.title, description: page.extract, image: page.thumbnail?.source, url: `https://en.wikipedia.org/?curid=${page.pageid}` };
+      } catch (error) {
+        console.warn('Wikipedia lookup failed:', error);
+        return null;
+      }
+    }
+
+    function staticMapUrl(feature) {
+      const token = getMapboxToken();
+      if (!token) return null;
+      const [lng, lat] = feature.center;
+      const view = feature.bbox ? `[${feature.bbox.join(',')}]` : `${lng},${lat},17,0`;
+      return `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/static/pin-l+3b82f6(${lng},${lat})/${view}/480x270@2x?access_token=${token}`;
+    }
+
+    function addDescriptionLine(container, text) {
+      container.appendChild(Object.assign(document.createElement('div'), { textContent: text }));
+    }
+
+    async function showPlaceCard(feature) {
+      const cardId = ++placeCardId;
+      const wikipedia = feature.place_type[0] === 'address' ? null : await findWikipediaSummary(feature);
+      if (cardId !== placeCardId) return; // another result was chosen or the search was cleared meanwhile
+
+      const description = document.getElementById('place-card-description');
+      const credit = document.getElementById('place-card-credit');
+      description.replaceChildren();
+      credit.replaceChildren();
+      if (wikipedia) {
+        addDescriptionLine(description, wikipedia.description);
+        credit.append('Text', wikipedia.image ? ' and photo: ' : ': ');
+        credit.appendChild(Object.assign(document.createElement('a'), { href: wikipedia.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Wikipedia' }));
+      } else {
+        const { categories, phone, website, wheelchairAccessible } = feature.properties ?? {};
+        const category = [...new Set([categories?.[0], categories?.at(-1)])].filter(Boolean).join(' · ');
+        if (category) addDescriptionLine(description, category.charAt(0).toUpperCase() + category.slice(1));
+        if (wheelchairAccessible) addDescriptionLine(description, 'Wheelchair accessible');
+        if (phone) addDescriptionLine(description, phone);
+        if (website && /^https?:\/\//i.test(website)) {
+          description.appendChild(Object.assign(document.createElement('a'), { href: website, target: '_blank', rel: 'noopener noreferrer', textContent: new URL(website).hostname }));
+        }
+      }
+
+      document.getElementById('place-card-title').textContent = feature.text;
+      document.getElementById('place-card-address').innerHTML = feature.place_name.split(',').slice(1).join(',').trim();
+      const imageUrl = wikipedia?.image ?? staticMapUrl(feature);
+      placeCardImage.hidden = !imageUrl;
+      placeCardImage.alt = wikipedia?.image ? wikipedia.title : `Satellite view of ${feature.text}`;
+      if (imageUrl) placeCardImage.src = imageUrl;
+      placeCardEl.hidden = false;
+    }
+
+    function hidePlaceCard() {
+      placeCardId++;
+      placeCardEl.hidden = true;
+      selectedDestination = null;
+      clearRoute();
+    }
+
+    // The plugin's default renderer shows only the title for suggestions; show the address line for them too.
+    // place_name is already HTML-escaped; its first comma-separated part is the title
+    function renderSearchResult(item) {
+      const [title, ...address] = item.place_name.split(',');
+      return '<div class="maplibregl-ctrl-geocoder--result">' +
+        '<svg class="maplibregl-ctrl-geocoder--result-icon" viewBox="0 0 24 32" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 0C5.36571 0 0 5.38676 0 12.0471C0 21.0824 12 32 12 32C12 32 24 21.0824 24 12.0471C24 5.38676 18.6343 0 12 0ZM12 16.3496C9.63428 16.3496 7.71429 14.4221 7.71429 12.0471C7.71429 9.67207 9.63428 7.74454 12 7.74454C14.3657 7.74454 16.2857 9.67207 16.2857 12.0471C16.2857 14.4221 14.3657 16.3496 12 16.3496Z" fill="#687078"/></svg>' +
+        '<div><div class="maplibregl-ctrl-geocoder--result-title">' + title + '</div>' +
+        '<div class="maplibregl-ctrl-geocoder--result-address">' + address.join(',').trim() + '</div></div></div>';
+    }
+
+    function initSearch() {
+      if (typeof MaplibreGeocoder === 'undefined') {
+        console.warn('Search unavailable: geocoder plugin failed to load');
+        return;
+      }
+      // Suggestions carry no coordinates, so the plugin resolves a picked one through searchByPlaceId
+      const geocoderApi = getMapboxToken()
+        ? { forwardGeocode, getSuggestions: mapboxSuggest, searchByPlaceId: mapboxRetrieve }
+        : { forwardGeocode };
+      const geocoder = new MaplibreGeocoder(geocoderApi, {
+        maplibregl,
+        showResultsWhileTyping: true,
+        minLength: 2,
+        debounceSearch: 300,
+        placeholder: 'Search Atlas',
+        zoom: 18,
+        flyTo: { maxZoom: 18, speed: 2.5, maxDuration: 1500 },
+        enableEventLogging: false,
+        render: renderSearchResult
+      });
+      document.getElementById('navigation-search-container').appendChild(geocoder.onAdd(map));
+      navigationSearch = document.querySelector('.maplibregl-ctrl-geocoder--input');
+      navigationSearch.setAttribute('aria-label', 'Search Atlas');
+      navigationSearch.disabled = navigationTab.getAttribute('aria-expanded') !== 'true';
+      // The map moves programmatically after a pick, so turn follow mode off explicitly; otherwise the next
+      // GPS update would pull the map back to the device. Blurring drops the input focus
+      function onPlaceChosen(feature) {
+        following = false;
+        navigationSearch.blur();
+        hidePlaceCard();
+        selectedDestination = feature.center.slice();
+        showPlaceCard(feature);
+      }
+      // Results that already have coordinates (Enter key, OpenStreetMap fallback)
+      geocoder.on('result', (event) => onPlaceChosen(event.result));
+      geocoder.on('clear', hidePlaceCard);
+      // A picked suggestion is resolved to a single result and shown by the plugin without a 'result' event
+      geocoder.on('results', (event) => {
+        if (!pendingRetrieves) return;
+        pendingRetrieves--;
+        geocoder.container.querySelector('.suggestions').style.display = 'none';
+        // The plugin leaves the picked suggestion selected; a stale one would be resolved again on the next pick
+        geocoder._typeahead.selected = null;
+        if (event.features?.length) onPlaceChosen(event.features[0]);
+      });
+    }
+
+    // Initialize map
+    function initMap() {
+      const mapboxToken = getMapboxToken();
+      const mapboxAccessToken = encodeURIComponent(mapboxToken);
+      map = new maplibregl.Map({
+        container: 'map',
+        style: `${BASE_STYLE_URL}?access_token=${mapboxAccessToken}`,
+        transformRequest: (url) => {
+          if (url.startsWith('mapbox://sprites/')) {
+            const sprite = url.slice('mapbox://sprites/'.length).replace(/^([^/]+\/[^/@.]+)/, '$1/sprite');
+            return { url: `https://api.mapbox.com/styles/v1/${sprite}?access_token=${mapboxAccessToken}` };
+          }
+          if (url.startsWith('mapbox://fonts/')) {
+            return { url: `https://api.mapbox.com/fonts/v1/${url.slice('mapbox://fonts/'.length)}?access_token=${mapboxAccessToken}` };
+          }
+          if (url.startsWith('mapbox://')) {
+            return { url: `https://api.mapbox.com/v4/${url.slice('mapbox://'.length)}.json?secure&access_token=${mapboxAccessToken}` };
+          }
+          return { url };
+        },
+        center: [userLocation.lng, userLocation.lat],
+        zoom: DEFAULT_ZOOM,
+        pitch: 0,
+        maxPitch: 85,
+        bearing: 0,
+        attributionControl: {
+          compact: true,
+          customAttribution: '<a href="https://maplibre.org/" target="_blank" rel="noopener noreferrer">MapLibre</a> | Weather: <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation" target="_blank" rel="noopener noreferrer">MET Norway</a> (forecast adapted; <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>)'
+        },
+        antialias: true,
+      });
+
+      const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      if (attribution) attribution.classList.remove('maplibregl-compact-show');
+
+      let mapboxLogo;
+      map.addControl({
+        onAdd: () => {
+          mapboxLogo = document.createElement('a');
+          mapboxLogo.className = 'maplibregl-ctrl mapboxgl-ctrl-logo';
+          mapboxLogo.href = 'https://www.mapbox.com/';
+          mapboxLogo.target = '_blank';
+          mapboxLogo.rel = 'noopener noreferrer';
+          mapboxLogo.setAttribute('aria-label', 'Mapbox');
+          return mapboxLogo;
+        },
+        onRemove: () => mapboxLogo.remove()
+      }, 'bottom-left');
+
+      initSearch();
+
+      map.on('rotate', updateMapCompass);
+      updateMapCompass();
+
+      // Touching the map takes manual control first, so compass updates can't cancel the drag
+      map.on('mousedown', () => following = false);
+      map.on('touchstart', () => following = false);
+      // Wheel/pinch/drag moves turn follow off too; programmatic moves (no originalEvent) don't
+      map.on('movestart', (e) => { if (e.originalEvent) following = false; });
+      
+      // Arrow marker: geo-anchored at the device position, rotated to heading
+      arrowMarker = new maplibregl.Marker({
+        element: Object.assign(document.createElement('div'), { className: 'direction-marker' }),
+        anchor: 'center',
+        rotation: userHeading,
+        rotationAlignment: 'map',
+        pitchAlignment: 'map'
+      }).setLngLat([userLocation.lng, userLocation.lat]).addTo(map);
+      
+      // Terrain, hillshade and contour lines
+      map.on('style.load', () => {
+        map.addSource('dem', {
+          type: 'raster-dem',
+          tiles: [demSource.sharedDemProtocolUrl],
+          encoding: 'terrarium',
+          tileSize: 256,
+          maxzoom: 13,
+          attribution: 'Terrain: AWS Terrain Tiles (SRTM, USGS, etc.)'
+        });
+        map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+
+        const layers = map.getStyle().layers;
+        const beforeId = layers.find((l) => l.type === 'line')?.id;
+
+        map.addLayer({
+          id: '3d-buildings',
+          type: 'fill-extrusion',
+          source: 'composite',
+          'source-layer': 'building',
+          minzoom: 15,
+          filter: ['==', ['get', 'underground'], 'false'],
+          paint: {
+            'fill-extrusion-color': '#d9d5cf',
+            'fill-extrusion-height': ['coalesce', ['get', 'height'], 0],
+            'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0],
+            'fill-extrusion-opacity': 0.9
+          }
+        }, layers.find((l) => l.type === 'symbol')?.id);
+
+        map.addLayer({
+          id: 'atlas-hillshade',
+          type: 'hillshade',
+          source: 'dem',
+          paint: {
+            'hillshade-exaggeration': 0.2,
+            'hillshade-shadow-color': '#1f2933',
+            'hillshade-highlight-color': '#ffffff',
+            'hillshade-accent-color': '#3b4252'
+          }
+        }, beforeId);
+
+        map.addSource('contours', {
+          type: 'vector',
+          tiles: [demSource.contourProtocolUrl({
+            thresholds: {
+              // zoom: [minor, major] in meters
+              11: [100, 500],
+              12: [50, 250],
+              14: [20, 100],
+              15: [10, 50]
+            },
+            contourLayer: 'contours',
+            elevationKey: 'ele',
+            levelKey: 'level',
+            extent: 4096,
+            buffer: 1
+          })],
+          maxzoom: 15
+        });
+
+        map.addLayer({
+          id: 'contour-lines',
+          type: 'line',
+          source: 'contours',
+          'source-layer': 'contours',
+          paint: {
+            'line-color': '#ffffff',
+            'line-opacity': ['match', ['get', 'level'], 1, 0.6, 0.3],
+            'line-width': ['match', ['get', 'level'], 1, 1, 0.5]
+          }
+        }, beforeId);
+
+        map.addLayer({
+          id: 'contour-labels',
+          type: 'symbol',
+          source: 'contours',
+          'source-layer': 'contours',
+          filter: ['>', ['get', 'level'], 0],
+          layout: {
+            'symbol-placement': 'line',
+            'text-size': 10,
+            'text-field': ['concat', ['number-format', ['get', 'ele'], {}], ' m'],
+            'text-font': ['DIN Offc Pro Regular', 'Arial Unicode MS Regular']
+          },
+          paint: {
+            'text-color': '#ffffff',
+            'text-halo-color': 'rgba(0,0,0,0.55)',
+            'text-halo-width': 1.5
+          }
+        });
+
+        map.addSource('navigation-route', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+        const lastBaseLayer = layers.reduce((last, layer, index) =>
+          ['background', 'fill', 'line', 'raster', 'hillshade', 'fill-extrusion'].includes(layer.type) ? index : last, -1);
+        const firstLabelId = layers.slice(lastBaseLayer + 1).find((layer) => layer.type === 'symbol')?.id;
+        map.addLayer({
+          id: 'navigation-route-outline',
+          type: 'line',
+          source: 'navigation-route',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.9 }
+        }, firstLabelId);
+        map.addLayer({
+          id: 'navigation-route-line',
+          type: 'line',
+          source: 'navigation-route',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: { 'line-color': '#2563eb', 'line-width': 6 }
+        }, firstLabelId);
+      });
+    }
+    
+    // Speed (position.coords.speed is m/s, or null when the device can't report it)
+    function updateSpeed(metersPerSecond) {
+      const mph = ['US', 'GB', 'LR', 'MM'].includes(new Intl.Locale(navigator.language).maximize().region);
+      const unit = mph ? 'mph' : 'km/h';
+      const value = Number.isFinite(metersPerSecond) && metersPerSecond > 0
+        ? Math.round(metersPerSecond * (mph ? 2.236936 : 3.6))
+        : 0;
+      document.getElementById('vehicle-speed-value').textContent = String(value);
+      document.getElementById('vehicle-speed-unit').textContent = unit;
+      document.getElementById('vehicle-speed').setAttribute('aria-label', `Speed ${value} ${unit}`);
+    }
+    updateSpeed(null);
+
+    // Get geolocation
+    function getLocation() {
+      if (!navigator.geolocation) {
+        console.log('Geolocation not supported');
+        return;
+      }
+      
+      navigator.geolocation.watchPosition(
+        (position) => {
+          const { latitude, longitude, speed } = position.coords;
+          if (Number.isFinite(latitude) && Number.isFinite(longitude) && Number.isFinite(position.timestamp)) {
+            latestLivePosition = position;
+          }
+          updateSpeed(speed);
+          userLocation = { lat: latitude, lng: longitude };
+          weatherLocation = userLocation;
+          refreshWeather();
+          saveLastLocation(userLocation);
+          if (arrowMarker) arrowMarker.setLngLat([longitude, latitude]);
+          
+          // Follow the user unless they've panned the map
+          if (map && following) map.setCenter([longitude, latitude]);
+        },
+        (error) => {
+          console.log('Location error:', error.message);
+          updateSpeed(null);
+          if (error.code === 1) {
+            latestLivePosition = null;
+            weatherLocation = null;
+            if (weatherController) weatherController.abort();
+            weatherController = null;
+            clearWeather();
+          }
+        },
+        { 
+          enableHighAccuracy: true,
+          timeout: 5000,
+          maximumAge: 0
+        }
+      );
+    }
+    
+    let compassListening = false;
+    let compassPermissionTimer;
+
+    // Get device heading (compass)
+    function getCompass() {
+      if (compassListening) return;
+      if (window.DeviceOrientationEvent) {
+        compassListening = true;
+        let warnedInvalidHeading = false;
+        const onOrientation = (event) => {
+          const heading = isValidHeading(event.webkitCompassHeading)
+            ? event.webkitCompassHeading
+            : (event.absolute || event.type === 'deviceorientationabsolute') && isValidHeading(event.alpha)
+              ? (360 - event.alpha) % 360 : null;
+          if (heading === null) {
+            if (!warnedInvalidHeading) {
+              console.warn('Device orientation did not provide an absolute compass heading');
+              warnedInvalidHeading = true;
+            }
+            return;
+          }
+          userHeading = heading;
+          hasHeading = true;
+          clearTimeout(compassPermissionTimer);
+          document.getElementById('compass-permission').hidden = true;
+          saveLastHeading(userHeading);
+          if (arrowMarker) arrowMarker.setRotation(userHeading);
+          updateMapCompass();
+        };
+        window.addEventListener('deviceorientation', onOrientation);
+        window.addEventListener('deviceorientationabsolute', onOrientation);
+      } else {
+        console.warn('Device orientation is not supported in this browser');
+      }
+    }
+    
+    function setupCompass() {
+      const button = document.getElementById('compass-permission');
+      getCompass();
+      if (typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const showPermissionButton = () => {
+          compassPermissionTimer = setTimeout(() => {
+            button.hidden = false;
+          }, 3000);
+        };
+        showPermissionButton();
+        button.addEventListener('click', async () => {
+          clearTimeout(compassPermissionTimer);
+          button.disabled = true;
+          let permission;
+          try {
+            permission = await DeviceOrientationEvent.requestPermission();
+          } catch (error) {
+            console.warn('Unable to request compass permission:', error);
+            button.textContent = 'Retry compass';
+            button.disabled = false;
+            return;
+          }
+          if (permission === 'granted') {
+            button.hidden = true;
+            button.disabled = false;
+            button.textContent = 'Compass unavailable - retry';
+            showPermissionButton();
+          } else {
+            console.warn('Compass permission denied:', permission);
+            button.textContent = 'Compass blocked - retry';
+            button.disabled = false;
+          }
+        });
+      }
+    }
+    
+    // Controls
+    const navigationTab = document.getElementById('navigation-tab');
+    const navigationPanel = document.getElementById('navigation-panel');
+    let navigationSearch; // geocoder input, created once the map exists
+    function setNavigationOpen(open) {
+      if (!open && navigationSearch && document.activeElement === navigationSearch) navigationTab.focus();
+      navigationTab.setAttribute('aria-expanded', String(open));
+      navigationPanel.setAttribute('aria-hidden', String(!open));
+      navigationPanel.classList.toggle('is-open', open);
+      if (navigationSearch) navigationSearch.disabled = !open;
+      document.body.classList.toggle('navigation-open', open);
+    }
+    navigationTab.addEventListener('click', () => {
+      setNavigationOpen(navigationTab.getAttribute('aria-expanded') !== 'true');
+    });
+    const vehicleTab = document.getElementById('vehicle-tab');
+    const vehiclePanel = document.getElementById('vehicle-panel');
+    function setVehicleOpen(open) {
+      vehicleTab.setAttribute('aria-expanded', String(open));
+      vehiclePanel.setAttribute('aria-hidden', String(!open));
+      vehiclePanel.classList.toggle('is-open', open);
+      document.body.classList.toggle('vehicle-open', open);
+      if (open) {
+        requestAnimationFrame(() => {
+          initVehicleModel();
+          resizeVehicleModel();
+          if (vehicleModelRenderer && !vehicleModelFrame) {
+            vehicleModelFrame = requestAnimationFrame(renderVehicleModel);
+          }
+        });
+      }
+    }
+    vehicleTab.addEventListener('click', () => {
+      setVehicleOpen(vehicleTab.getAttribute('aria-expanded') !== 'true');
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (navigationTab.getAttribute('aria-expanded') === 'true') {
+        setNavigationOpen(false);
+        navigationTab.focus();
+      }
+      if (vehicleTab.getAttribute('aria-expanded') === 'true') {
+        setVehicleOpen(false);
+        vehicleTab.focus();
+      }
+    });
+
+    const vehicleModelCanvas = document.getElementById('vehicle-model-canvas');
+    const vehicleModelWindow = document.getElementById('vehicle-model-window');
+    const vehicleModelStatus = document.getElementById('vehicle-model-status');
+    const VEHICLE_MODEL_DEFAULT_YAW = -0.676; // radians around the vertical axis
+    let vehicleModelRenderer;
+    let vehicleModelScene;
+    let vehicleModelCamera;
+    let vehicleModelMesh;
+    let vehicleModelFrame;
+    let vehicleModelDragging = false;
+    let vehicleModelPointerX = 0;
+
+    function resizeVehicleModel() {
+      if (!vehicleModelRenderer || !vehicleModelCamera) return;
+      const { width, height } = vehicleModelWindow.getBoundingClientRect();
+      if (!width || !height) return;
+      vehicleModelRenderer.setSize(width, height, false);
+      vehicleModelCamera.aspect = width / height;
+      vehicleModelCamera.updateProjectionMatrix();
+      if (vehicleTab.getAttribute('aria-expanded') === 'true') {
+        vehicleModelRenderer.render(vehicleModelScene, vehicleModelCamera);
+      }
+    }
+
+    function renderVehicleModel() {
+      if (vehicleTab.getAttribute('aria-expanded') !== 'true') {
+        vehicleModelFrame = null;
+        return;
+      }
+      vehicleModelRenderer.render(vehicleModelScene, vehicleModelCamera);
+      vehicleModelFrame = null;
+    }
+
+    function initVehicleModel() {
+      if (vehicleModelRenderer) return;
+      if (!window.THREE || !THREE.STLLoader) {
+        vehicleModelStatus.textContent = '3D viewer failed to load';
+        return;
+      }
+
+      try {
+        vehicleModelRenderer = new THREE.WebGLRenderer({
+          canvas: vehicleModelCanvas,
+          alpha: true,
+          antialias: true
+        });
+        vehicleModelRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        vehicleModelRenderer.shadowMap.enabled = true;
+        vehicleModelRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        vehicleModelScene = new THREE.Scene();
+        vehicleModelCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+        vehicleModelCamera.position.set(0, 0.5, 2.6);
+        vehicleModelCamera.lookAt(-0.12, 0, 0);
+        vehicleModelScene.add(new THREE.HemisphereLight(0xffffff, 0x667085, 1.2));
+        // Above and slightly behind the car, as seen from the camera
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+        keyLight.position.set(-6, 4, -4);
+        keyLight.castShadow = true;
+        keyLight.shadow.mapSize.set(1024, 1024);
+        keyLight.shadow.camera.left = -2.5;
+        keyLight.shadow.camera.right = 2.5;
+        keyLight.shadow.camera.top = 2.5;
+        keyLight.shadow.camera.bottom = -2.5;
+        keyLight.shadow.camera.near = 1;
+        keyLight.shadow.camera.far = 20;
+        keyLight.shadow.bias = -0.0005;
+        keyLight.shadow.normalBias = 0.02;
+        vehicleModelScene.add(keyLight);
+        const fillLight = new THREE.DirectionalLight(0xb8d8ff, 1.2);
+        fillLight.position.set(4, 1, -3);
+        vehicleModelScene.add(fillLight);
+        resizeVehicleModel();
+
+        vehicleModelCanvas.addEventListener('pointerdown', (event) => {
+          vehicleModelDragging = true;
+          vehicleModelPointerX = event.clientX;
+          vehicleModelCanvas.setPointerCapture(event.pointerId);
+        });
+        vehicleModelCanvas.addEventListener('pointermove', (event) => {
+          if (!vehicleModelDragging || !vehicleModelMesh) return;
+          vehicleModelMesh.rotation.y += (event.clientX - vehicleModelPointerX) * 0.01;
+          vehicleModelPointerX = event.clientX;
+          vehicleModelRenderer.render(vehicleModelScene, vehicleModelCamera);
+        });
+        vehicleModelCanvas.addEventListener('pointerup', () => { vehicleModelDragging = false; });
+        vehicleModelCanvas.addEventListener('pointercancel', () => { vehicleModelDragging = false; });
+        window.addEventListener('resize', resizeVehicleModel);
+
+        new THREE.STLLoader().load(
+          './Panamera.stl',
+          (geometry) => {
+            geometry.computeBoundingBox();
+            const bounds = geometry.boundingBox;
+            const center = bounds.getCenter(new THREE.Vector3());
+            const size = bounds.getSize(new THREE.Vector3());
+            geometry.translate(-center.x, -center.y, -center.z);
+            geometry.computeVertexNormals();
+            const maxDimension = Math.max(size.x, size.y, size.z);
+            if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
+              vehicleModelStatus.textContent = 'Panamera model is invalid';
+              return;
+            }
+            geometry.scale(2.2 / maxDimension, 2.2 / maxDimension, 2.2 / maxDimension);
+            geometry.rotateX(-Math.PI / 2);
+            geometry.computeBoundingBox();
+            vehicleModelMesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+              color: 0x6b7585,
+              metalness: 0.1,
+              roughness: 0.7
+            }));
+            vehicleModelMesh.castShadow = true;
+            vehicleModelMesh.rotation.y = VEHICLE_MODEL_DEFAULT_YAW;
+            vehicleModelScene.add(vehicleModelMesh);
+
+            const ground = new THREE.Mesh(
+              new THREE.PlaneGeometry(8, 8),
+              new THREE.ShadowMaterial({ opacity: 0.3 })
+            );
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = geometry.boundingBox.min.y;
+            ground.receiveShadow = true;
+            vehicleModelScene.add(ground);
+            vehicleModelStatus.hidden = true;
+            if (vehicleTab.getAttribute('aria-expanded') === 'true') {
+              vehicleModelRenderer.render(vehicleModelScene, vehicleModelCamera);
+            }
+          },
+          undefined,
+          () => { vehicleModelStatus.textContent = 'Could not load Panamera.stl'; }
+        );
+      } catch (error) {
+        vehicleModelStatus.textContent = '3D viewer could not start';
+        console.error('Vehicle model viewer error:', error);
+      }
+    }
+
+    document.getElementById('recenter').addEventListener('click', () => {
+      following = true;
+      if (map) {
+        map.jumpTo({
+          center: [userLocation.lng, userLocation.lat],
+          zoom: DEFAULT_ZOOM,
+          pitch: 0,
+          bearing: 0
+        });
+      }
+    });
+    
+    // Start
+    updateClock();
+    setInterval(updateClock, 1000);
+    setInterval(refreshWeather, 60 * 1000);
+    initBattery();
+    initMap();
+    getLocation();
+    setupCompass();
+  </script>
+</body>
+</html>
